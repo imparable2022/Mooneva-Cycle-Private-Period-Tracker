@@ -146,8 +146,8 @@ body,
   --surface-alt: #ffffff;
   --surface-raised: #f0f2f5;
   --text-primary: #1e293b;
-  --text-secondary: #64748b;
-  --text-muted: #94a3b8;
+  --text-secondary: #475569;
+  --text-muted: #556371;
   --border-soft: rgba(148, 163, 184, 0.28);
   --accent-soft: #7598a0;
   --shadow-raised: 8px 8px 16px rgba(163, 177, 198, 0.4), -8px -8px 16px rgba(255, 255, 255, 0.8);
@@ -1275,4 +1275,30 @@ body[data-theme="dark-neumorphism"] .lab-paused-note {
 /* The Lab dialog's backdrop dims the form behind it more in dark mode, so the dialog does not sit on readable text. */
 body[data-theme="dark-neumorphism"] .lab-dialog-backdrop {
   background-color: rgba(4, 7, 10, 0.72) !important;
+}
+
+
+/* WCAG AA light-theme text and action contrast on white and #F0F2F5 surfaces.
+   Dark neumorphism has its own high-contrast palette and is intentionally excluded. */
+body:not([data-theme="dark-neumorphism"]) .text-slate-500 {
+  color: #475569;
+}
+body:not([data-theme="dark-neumorphism"]) .text-rose-400 {
+  color: #9f1239;
+}
+body:not([data-theme="dark-neumorphism"]) .text-\\[\\#7598a0\\],
+body:not([data-theme="dark-neumorphism"]) .text-\\[\\#5a7d87\\] {
+  color: #395d6d;
+}
+body:not([data-theme="dark-neumorphism"]) .bg-\\[\\#7598a0\\] {
+  background-color: #42636e;
+}
+body:not([data-theme="dark-neumorphism"]) .bg-blue-500 {
+  background-color: #2e5cab;
+}
+body:not([data-theme="dark-neumorphism"]) .daily-log-selection-circle-idle {
+  color: #475569 !important;
+}
+body:not([data-theme="dark-neumorphism"]) #report-content .text-slate-300 {
+  color: #556371;
 }
