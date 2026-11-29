@@ -800,7 +800,9 @@ const DailyLogPanel: React.FC<DailyLogPanelProps> = ({
 
                         {activeTab === 'notes' && (
                             <section role="tabpanel" id="daily-log-panel-notes" aria-labelledby="daily-log-tab-notes" className="flex flex-col gap-3">
+                                <label htmlFor="daily-log-notes-input" className="sr-only">{t('log.notes')}</label>
                                 <textarea
+                                    id="daily-log-notes-input"
                                     value={notes}
                                     onChange={(e) => setNotes(e.target.value)}
                                     aria-label={t('log.notes')}
