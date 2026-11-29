@@ -162,11 +162,12 @@ jobs:
           git clone https://github.com/IRS-Public/aloud.git "$RUNNER_TEMP/aloud"
           git -C "$RUNNER_TEMP/aloud" checkout --detach "$ALOUD_COMMIT"
           npm ci --prefix "$RUNNER_TEMP/aloud" --omit=dev
+          node ci/accessibility/patch-talkback-timeout.mjs "$RUNNER_TEMP/aloud"
       - uses: actions/cache/restore@v4
         id: talkback-cache
         with:
           path: .aloud-cache/*.apk
-          key: talkback-companion-${{ env.ALOUD_COMMIT }}-${{ env.TALKBACK_COMMIT }}
+          key: talkback-companion-speech18s-v2-${{ env.ALOUD_COMMIT }}-${{ env.TALKBACK_COMMIT }}
       - name: Build real TalkBack with test companion
         if: steps.talkback-cache.outputs.cache-hit != 'true'
         run: |
@@ -178,7 +179,7 @@ jobs:
         if: steps.talkback-cache.outputs.cache-hit != 'true'
         with:
           path: .aloud-cache/*.apk
-          key: talkback-companion-${{ env.ALOUD_COMMIT }}-${{ env.TALKBACK_COMMIT }}
+          key: talkback-companion-speech18s-v2-${{ env.ALOUD_COMMIT }}-${{ env.TALKBACK_COMMIT }}
       - uses: actions/cache/restore@v4
         id: tts-cache
         with:
