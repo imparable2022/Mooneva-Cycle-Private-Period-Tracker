@@ -188,19 +188,41 @@ async function selectWithTalkBack(name,id,check) {
     try { if(session) await session.finish(); } finally { tool(['talkback','disable'],60000); }
   }
 }
+// Bound searches within Aloud's command budget and detect repeated native focus.
+// No direct click, synthetic success, or relaxation of the speech/state assertions.
+function focusSearchGuard(id) {
+  const visits = new Map();
+  const history = [];
+  return {
+    observe(step) {
+      const n=step.after;
+      const key=JSON.stringify([n?.windowId,n?.id,n?.className,n?.text,n?.description,n?.bounds]);
+      const count=(visits.get(key)||0)+1;
+      visits.set(key,count);
+      history.push({node:n?.id,text:n?.text,description:n?.description,bounds:n?.bounds,elapsedMs:step.elapsedMs,status:step.status,visits:count});
+      if(n?.id && count>=5) throw Error('Repeated TalkBack focus (5 visits): '+id+' '+key);
+    },
+    async save() {
+      await mkdir(join(out,'focus-search'),{recursive:true});
+      await writeFile(join(out,'focus-search',id+'.json'),JSON.stringify({focusSteps:history.length,distinctNodes:visits.size,history},null,2));
+    }
+  };
+}
 // Native focus and activation are the input path; CDP only observes public UI.
 // A failed native action is recorded before fixture recovery for later captures.
 async function activateNative(name,id,check,{selection=false,typeText}={}) {
   const {createInteractionSession}=await import(pathToFileURL(join(home,'src/android/talkback-interaction.mjs')).href);
   tool(['talkback','enable'],60000);
   let session;
+  const guard=focusSearchGuard(id);
   try {
     session=createInteractionSession({out:join(out,'interactions'),target,screen:id});
     await session.start();
     const wanted=name.trim().toLowerCase().replace(/\s+/g,' ');
     const normalize=s=>String(s??'').trim().toLowerCase().replace(/\s+/g,' ');
     let step=await session.command('first');
-    for(let i=0;i<150;i++){
+    for(let i=0;i<98;i++){
+      guard.observe(step);
       const node=step.after;
       const native=normalize(node?.text);
       const description=normalize(node?.description);
@@ -214,7 +236,7 @@ async function activateNative(name,id,check,{selection=false,typeText}={}) {
         ? Boolean(node?.enabled && node?.clickable && /(?:Button|CheckBox|Switch|RadioButton)$/.test(className))
         : Boolean(node?.enabled && /EditText$/.test(className));
       if(namedExactly && spokenExactly && actionable)break;
-      if(i===149)throw Error('TalkBack never announced '+name);
+      if(i===97)throw Error('TalkBack target not found within session command budget: '+name);
       step=await session.command('next');
     }
     const action=await session.command('activate');
@@ -235,7 +257,9 @@ async function activateNative(name,id,check,{selection=false,typeText}={}) {
     await wait(check,'UI effect of TalkBack action '+id);
     return {input:'talkback-native',keyboardInput:typeText!==undefined?'adb-hardware-text':undefined};
   } finally {
-    try {if(session)await session.finish();} finally {tool(['talkback','disable'],60000);}
+    try {if(session)await session.finish();} finally {
+      try {await guard.save();} finally {tool(['talkback','disable'],60000);}
+    }
   }
 }
 const todaySelector='button[aria-current="date"]:not([aria-hidden="true"])';

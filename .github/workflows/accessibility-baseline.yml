@@ -2,6 +2,8 @@ name: Accessibility baseline (Android and web)
 on:
   pull_request:
     branches: [main]
+  push:
+    branches: [fix/talkback-waits-20261128]
   workflow_dispatch:
 permissions:
   contents: read
