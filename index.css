@@ -1286,11 +1286,11 @@ body:not([data-theme="dark-neumorphism"]) .text-slate-500 {
 body:not([data-theme="dark-neumorphism"]) .text-rose-400 {
   color: #9f1239;
 }
-body:not([data-theme="dark-neumorphism"]) .text-\\[\\#7598a0\\],
-body:not([data-theme="dark-neumorphism"]) .text-\\[\\#5a7d87\\] {
+body:not([data-theme="dark-neumorphism"]) .text-\[\#7598a0\],
+body:not([data-theme="dark-neumorphism"]) .text-\[\#5a7d87\] {
   color: #395d6d;
 }
-body:not([data-theme="dark-neumorphism"]) .bg-\\[\\#7598a0\\] {
+body:not([data-theme="dark-neumorphism"]) .bg-\[\#7598a0\] {
   background-color: #42636e;
 }
 body:not([data-theme="dark-neumorphism"]) .bg-blue-500 {
