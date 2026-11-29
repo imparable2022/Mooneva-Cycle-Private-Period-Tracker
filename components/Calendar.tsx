@@ -339,7 +339,7 @@ const Calendar: React.FC<CalendarProps> = ({
             type="button"
             onClick={() => setShowMonthPicker(open => !open)}
             aria-expanded={showMonthPicker}
-            aria-controls="calendar-month-picker"
+            aria-controls={showMonthPicker ? 'calendar-month-picker' : undefined}
             aria-label={`${fmt.monthYear(year, month)}, ${t('calendar.jump_to_month', 'Jump to month')}`}
             data-testid="calendar-month-title"
             className="calendar-month-title text-xs font-black uppercase tracking-[0.18em] text-slate-800 text-center transition-opacity active:opacity-60"
