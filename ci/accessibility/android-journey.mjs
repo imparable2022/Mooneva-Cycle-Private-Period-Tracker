@@ -201,10 +201,19 @@ async function activateNative(name,id,check,{selection=false,typeText}={}) {
     const normalize=s=>String(s??'').trim().toLowerCase().replace(/\s+/g,' ');
     let step=await session.command('first');
     for(let i=0;i<150;i++){
-      const native=normalize(step.after?.text);
-      const spoken=(step.speech??[]).map(s=>normalize(s.text)).join(' ');
-      const isEditor=typeText===undefined || /edit|text field|text box|text input/i.test(spoken+' '+String(step.after?.className??''));
-      if((native===wanted || spoken.includes(wanted)) && spoken.includes(wanted) && isEditor)break;
+      const node=step.after;
+      const native=normalize(node?.text);
+      const description=normalize(node?.description);
+      const spoken=(step.speech??[]).map(s=>normalize(s.text));
+      // Never activate a help paragraph merely because it mentions the button's name.
+      // Require the exact accessible name, matching speech and a native interactive role.
+      const namedExactly=native===wanted || description===wanted;
+      const spokenExactly=spoken.some(s=>s===wanted || s.startsWith(wanted+','));
+      const className=String(node?.className??'');
+      const actionable=typeText===undefined
+        ? Boolean(node?.enabled && node?.clickable && /(?:Button|CheckBox|Switch|RadioButton)$/.test(className))
+        : Boolean(node?.enabled && /EditText$/.test(className));
+      if(namedExactly && spokenExactly && actionable)break;
       if(i===149)throw Error('TalkBack never announced '+name);
       step=await session.command('next');
     }
