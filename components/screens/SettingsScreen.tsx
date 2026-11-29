@@ -27,7 +27,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
     return (
         <ScreenWrapper>
-            <div className="flex-1 flex flex-col overflow-hidden bg-[#fcfaf6]">
+            <main className="flex-1 flex flex-col overflow-hidden bg-[#fcfaf6]">
                 <Settings
                     settings={settings}
                     onUpdate={updateSettings}
@@ -39,7 +39,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                     runBackupNow={actions.runBackupNow}
                     pregnancyAwaitingPeriod={model.pregnancySpans.some(sp => sp.awaitingPeriod)}
                 />
-            </div>
+            </main>
 
             <BottomNav
                 currentView="settings"
