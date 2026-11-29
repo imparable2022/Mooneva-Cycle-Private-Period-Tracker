@@ -105,9 +105,10 @@ try {
   assert.notEqual(await symptoms.isChecked(),checked);
   await capture('12-clinical-report');
   for (const result of summary) assert.ok(!result.violations.some(v=>v.id==='meta-viewport'), 'Zoom regression: '+result.id);
+  const failures = summary.flatMap(screen => screen.violations.map(v => screen.id+': '+v.id+' ('+v.impact+', '+v.count+' nodes)'));
+  assert.deepEqual(failures, [], 'axe-core found accessibility violations; see web-evidence/summary.json');
 } finally {
   await writeFile(out + '/summary.json', JSON.stringify(summary, null, 2));
   await browser.close();
 }
-// Axe violations are recorded, not suppressed. Baseline is advisory;
-// navigation failures are errors. A later reviewed regression gate is required.
+// Axe violations are evidence and now fail CI, not merely an advisory report.
