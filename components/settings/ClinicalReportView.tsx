@@ -350,7 +350,7 @@ export const ClinicalReportView: React.FC<ClinicalReportViewProps> = ({ onClose 
                         onChange={(e) => handleFromChange(e.target.value)}
                         className="bg-slate-800 border border-slate-600 rounded px-2 py-1 text-[11px] text-white outline-none focus:border-blue-400"
                     />
-                    <span className="text-[10px] text-slate-500">–</span>
+                    <span className="text-[10px] text-slate-200">–</span>
                     <input
                         type="date"
                         value={toDate}
@@ -359,7 +359,7 @@ export const ClinicalReportView: React.FC<ClinicalReportViewProps> = ({ onClose 
                         onChange={(e) => handleToChange(e.target.value)}
                         className="bg-slate-800 border border-slate-600 rounded px-2 py-1 text-[11px] text-white outline-none focus:border-blue-400"
                     />
-                    <span className="text-[9px] text-slate-500">{t('settings.report_range_max')}</span>
+                    <span className="text-[9px] text-slate-200">{t('settings.report_range_max')}</span>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-2 justify-start sm:justify-end border-t border-white/5 pt-2">
