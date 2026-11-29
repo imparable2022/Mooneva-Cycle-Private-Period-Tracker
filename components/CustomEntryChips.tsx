@@ -30,6 +30,7 @@ const CustomEntryChips: React.FC<CustomEntryChipsProps> = ({
     selected, onChange, logs, namesOf, canonicalize, isCustom = () => true, placeholder, variant = 'med', selectedLook,
 }) => {
     const [input, setInput] = useState('');
+    const inputId = React.useId();
     // The name an add just offered to the parent. The typed text is only cleared once the
     // parent's list holds it, so a refused add (the 6th mood) keeps what was typed.
     const [offered, setOffered] = useState<string | null>(null);
@@ -124,7 +125,9 @@ const CustomEntryChips: React.FC<CustomEntryChipsProps> = ({
                     );
                 })}
             </div>
+            <label htmlFor={inputId} className="sr-only">{placeholder}</label>
             <input
+                id={inputId}
                 type="text"
                 value={input}
                 maxLength={40}
