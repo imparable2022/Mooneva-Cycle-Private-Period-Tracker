@@ -22,7 +22,7 @@ export const TrendsScreen: React.FC<TrendsScreenProps> = ({
 
     return (
         <ScreenWrapper>
-            <div className="flex-1 flex flex-col overflow-hidden bg-[#fcfaf6]">
+            <main className="flex-1 flex flex-col overflow-hidden bg-[#fcfaf6]">
                 <TrendsView
                     logs={logs}
                     cycles={pastCycles}
@@ -32,7 +32,7 @@ export const TrendsScreen: React.FC<TrendsScreenProps> = ({
                     onBack={() => setView('calendar')}
                     availableSymptoms={settings.symptoms}
                 />
-            </div>
+            </main>
             <BottomNav
                 currentView="trends"
                 onViewChange={(v) => {
