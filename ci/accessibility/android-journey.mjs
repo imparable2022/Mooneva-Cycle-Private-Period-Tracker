@@ -9,6 +9,10 @@ const home = join(process.env.RUNNER_TEMP, 'aloud');
 const cli = join(home, 'bin/aloud.mjs');
 const out = 'android-journey';
 const results = [];
+// The dedicated push branch runs the period smoke test; the PR keeps the
+// extended suite. The flag also lets a developer run the smoke test locally.
+const periodSmoke = process.argv.includes('--period-smoke') ||
+  (process.env.GITHUB_EVENT_NAME === 'push' && process.env.GITHUB_REF_NAME === 'fix/talkback-waits-20261128');
 const delay = ms => new Promise(r => setTimeout(r, ms));
 await mkdir(out, {recursive:true});
 const adb = (...args) => execFileSync('adb',args,{encoding:'utf8',timeout:20000}).trim();
@@ -270,72 +274,102 @@ async function nativeTab(name,id){
   return activateNative(name,id,()=>tabSelected(name),{selection:true});
 }
 
+async function periodSmokeJourney() {
+  const stage = async (id, fn) => {
+    const details = await fn();
+    console.log('PERIOD_SMOKE_OK ' + id);
+    return details;
+  };
+  const name = await todayAttribute('aria-label');
+  assert.ok(name, 'Today is missing an accessible name');
+  const hasPeriod = async () => (await todayAttribute('aria-label'))?.split(',').some(part => part.trim() === 'Period');
+  assert.equal(await hasPeriod(), false, 'Fixture must start without a period for today');
+  await stage('open',()=>activateNative('Period?','smoke-period-open',periodEditOpen));
+  assert.equal(await todayAttribute('aria-pressed'),'false','Today must start unselected in the editor');
+  await stage('choose',async()=>{
+    const label = await todayAttribute('aria-label');
+    assert.ok(label,'The date in the editor must have an accessible name');
+    await activateNative(label,'smoke-period-choose',async()=>await todayAttribute('aria-pressed')==='true',{selection:true});
+  });
+  await stage('save',()=>activateNative('Done','smoke-period-save',async()=>!await periodEditOpen() && await hasPeriod()));
+  await stage('reopen',()=>activateNative('Edit Period','smoke-period-reopen',periodEditOpen));
+  assert.equal(await todayAttribute('aria-pressed'),'true','The same day must still be selected after reopening');
+  assert.equal(await hasPeriod(),true,'The reopened date must be marked as a period');
+  return {input:'talkback-native',savedAfterReopen:true};
+}
+
 try {
   await attach();
   await expectText('Choose your language');
-  await record('weekday-real-activation',()=>selectWithTalkBack('Sunday','weekday',()=>evaluate(
+  if (!periodSmoke) await record('weekday-real-activation',()=>selectWithTalkBack('Sunday','weekday',()=>evaluate(
     "Array.from(document.querySelectorAll('button')).some(e=>e.textContent.trim()==='Sunday'&&e.getAttribute('aria-pressed')==='true')")));
   // Reset the fixture via the UI whether the interaction passed or failed.
   await click('Monday');
-  await click('Continue'); await expectText('Your Body. Your Data. Your Device.'); await screen('privacy');
-  await click('Start Tracking'); await expectText('calibrate your cycle'); await screen('calibration');
-  await click('Next'); await expectText('What is your focus?'); await screen('goal');
-  await click('Track Cycle',{prefix:true}); await click('Continue'); await expectText('Cycle Management'); await screen('cycle-setup');
-  await click('Continue'); await expectText('Camouflage Mode'); await screen('camouflage');
-  await click('Skip Tutorial'); await expectText("Here's how to get started"); await screen('get-started');
+  await click('Continue'); await expectText('Your Body. Your Data. Your Device.'); if (!periodSmoke) await screen('privacy');
+  await click('Start Tracking'); await expectText('calibrate your cycle'); if (!periodSmoke) await screen('calibration');
+  await click('Next'); await expectText('What is your focus?'); if (!periodSmoke) await screen('goal');
+  await click('Track Cycle',{prefix:true}); await click('Continue'); await expectText('Cycle Management'); if (!periodSmoke) await screen('cycle-setup');
+  await click('Continue'); await expectText('Camouflage Mode'); if (!periodSmoke) await screen('camouflage');
+  await click('Skip Tutorial'); await expectText("Here's how to get started"); if (!periodSmoke) await screen('get-started');
   await click("Let's Go"); await wait(()=>evaluate("!!document.querySelector('nav')"),'main navigation');
   await click('Close',{selector:'[role="dialog"] button',optional:true});
-  await screen('calendar');
-  await record('period-open-native',()=>activateNative('Period?','period-open-native',periodEditOpen));
-  if(!await periodEditOpen()){console.warn('Fixture recovery: open period editor via CDP');await click('Period?');}
-  await screen('period-edit');
-  await record('period-day-native',async()=>{
-    assert.equal(await todayAttribute('aria-pressed'),'false','Expected a fresh unselected fixture date');
-    return activateNative(await todayAttribute('aria-label'),'period-day-native',async()=>await todayAttribute('aria-pressed')==='true',{selection:true});
-  });
-  if(await todayAttribute('aria-pressed')!=='true'){console.warn('Fixture recovery: select period day via CDP');await clickSelector(todaySelector);}
-  await record('period-save-native',()=>activateNative('Done','period-save-native',async()=>!await periodEditOpen() && (await todayAttribute('aria-label'))?.includes('Period')));
-  if(await periodEditOpen()){console.warn('Fixture recovery: save period via CDP');await click('Done');}
-  await screen('calendar-period');
-  await clickSelector('button[aria-current="date"]:not([aria-hidden="true"])');
-  if(!await evaluate("!!document.querySelector('[role=tablist]')")) await clickSelector('button[aria-current="date"]:not([aria-hidden="true"])');
-  await wait(()=>evaluate("!!document.querySelector('[role=tablist]')"),'daily log');
-  await screen('daily-flow');
-  for(const tab of ['Mood','Body','Notes','Meds']){
-    await click(tab,{selector:'[role="tab"]'}); await screen('daily-'+tab.toLowerCase());
-  }
-  // Keep the screen captures above independent of the functional tests below.
-  await record('daily-functional-native',async()=>{
-    await nativeTab('Body','native-body-tab');
-    const symptom=await evaluate("document.querySelector('#daily-log-panel-symptoms button[aria-pressed=false]')?.textContent.trim()");
-    assert.ok(symptom,'No unselected built-in symptom');
-    const symptomSelected=()=>evaluate("[...document.querySelectorAll('#daily-log-panel-symptoms button')].some(e=>e.textContent.trim()==="+JSON.stringify(symptom)+" && e.getAttribute('aria-pressed')==='true')");
-    await activateNative(symptom,'native-symptom-select',symptomSelected,{selection:true});
-    await nativeTab('Notes','native-notes-tab');
-    const note='Accessibility test note';
-    const noteSaved=()=>evaluate("document.querySelector('textarea[aria-label=\"Notes\"]')?.value==="+JSON.stringify(note));
-    await activateNative('Notes','native-note-entry',noteSaved,{typeText:note});
-    await delay(900); // app debounces saves by 600 ms
-    await activateNative('Close','native-close-log',()=>evaluate("!document.querySelector('[role=tablist]')"));
-    // Existing data opens a day preview first; a second native activation edits it.
-    await activateNative(await todayAttribute('aria-label'),'native-reopen-day',async()=>await todayAttribute('aria-pressed')==='true');
-    if(!await evaluate("!!document.querySelector('[role=tablist]')")){
-      await activateNative(await todayAttribute('aria-label'),'native-reopen-editor',()=>evaluate("!!document.querySelector('[role=tablist]')"));
+  if (periodSmoke) {
+    // Only onboarding above can use CDP clicks. No recovery clicks can mask
+    // a failed TalkBack action once the measured calendar journey starts.
+    await record('period-smoke-native',periodSmokeJourney);
+  } else {
+    await screen('calendar');
+    await record('period-open-native',()=>activateNative('Period?','period-open-native',periodEditOpen));
+    if(!await periodEditOpen()){console.warn('Fixture recovery: open period editor via CDP');await click('Period?');}
+    await screen('period-edit');
+    await record('period-day-native',async()=>{
+      assert.equal(await todayAttribute('aria-pressed'),'false','Expected a fresh unselected fixture date');
+      return activateNative(await todayAttribute('aria-label'),'period-day-native',async()=>await todayAttribute('aria-pressed')==='true',{selection:true});
+    });
+    if(await todayAttribute('aria-pressed')!=='true'){console.warn('Fixture recovery: select period day via CDP');await clickSelector(todaySelector);}
+    await record('period-save-native',()=>activateNative('Done','period-save-native',async()=>!await periodEditOpen() && (await todayAttribute('aria-label'))?.includes('Period')));
+    if(await periodEditOpen()){console.warn('Fixture recovery: save period via CDP');await click('Done');}
+    await screen('calendar-period');
+    await clickSelector('button[aria-current="date"]:not([aria-hidden="true"])');
+    if(!await evaluate("!!document.querySelector('[role=tablist]')")) await clickSelector('button[aria-current="date"]:not([aria-hidden="true"])');
+    await wait(()=>evaluate("!!document.querySelector('[role=tablist]')"),'daily log');
+    await screen('daily-flow');
+    for(const tab of ['Mood','Body','Notes','Meds']){
+      await click(tab,{selector:'[role="tab"]'}); await screen('daily-'+tab.toLowerCase());
     }
-    await nativeTab('Body','native-check-symptom-tab');
-    assert.ok(await symptomSelected(),'Symptom not retained after reopening day');
-    await nativeTab('Notes','native-check-note-tab');
-    assert.ok(await noteSaved(),'Note not retained after reopening day');
-    return {input:'talkback-native and synthetic keyboard',savedAfterReopen:true};
-  });
-  await click('Insights',{selector:'nav button'}); await screen('insights');
-  await click('Settings',{selector:'nav button'}); await screen('settings');
-  await click('Reminders',{prefix:true}); await expectText('Notification Manager'); await screen('reminders');
-  await click('Back'); await screen('settings-return');
-  await click('Data Management',{prefix:true}); await expectText('Data Management'); await screen('data-management');
-  adb('shell','input','keyevent','4'); await delay(600);
-  await click('Export for Doctor',{prefix:true}); await screen('report-warning');
-  await click('Generate Private Report'); await expectText('Report Preview'); await screen('clinical-report');
+    // Keep the screen captures above independent of the functional tests below.
+    await record('daily-functional-native',async()=>{
+      await nativeTab('Body','native-body-tab');
+      const symptom=await evaluate("document.querySelector('#daily-log-panel-symptoms button[aria-pressed=false]')?.textContent.trim()");
+      assert.ok(symptom,'No unselected built-in symptom');
+      const symptomSelected=()=>evaluate("[...document.querySelectorAll('#daily-log-panel-symptoms button')].some(e=>e.textContent.trim()==="+JSON.stringify(symptom)+" && e.getAttribute('aria-pressed')==='true')");
+      await activateNative(symptom,'native-symptom-select',symptomSelected,{selection:true});
+      await nativeTab('Notes','native-notes-tab');
+      const note='Accessibility test note';
+      const noteSaved=()=>evaluate("document.querySelector('textarea[aria-label=\"Notes\"]')?.value==="+JSON.stringify(note));
+      await activateNative('Notes','native-note-entry',noteSaved,{typeText:note});
+      await delay(900); // app debounces saves by 600 ms
+      await activateNative('Close','native-close-log',()=>evaluate("!document.querySelector('[role=tablist]')"));
+      // Existing data opens a day preview first; a second native activation edits it.
+      await activateNative(await todayAttribute('aria-label'),'native-reopen-day',async()=>await todayAttribute('aria-pressed')==='true');
+      if(!await evaluate("!!document.querySelector('[role=tablist]')")){
+        await activateNative(await todayAttribute('aria-label'),'native-reopen-editor',()=>evaluate("!!document.querySelector('[role=tablist]')"));
+      }
+      await nativeTab('Body','native-check-symptom-tab');
+      assert.ok(await symptomSelected(),'Symptom not retained after reopening day');
+      await nativeTab('Notes','native-check-note-tab');
+      assert.ok(await noteSaved(),'Note not retained after reopening day');
+      return {input:'talkback-native and synthetic keyboard',savedAfterReopen:true};
+    });
+    await click('Insights',{selector:'nav button'}); await screen('insights');
+    await click('Settings',{selector:'nav button'}); await screen('settings');
+    await click('Reminders',{prefix:true}); await expectText('Notification Manager'); await screen('reminders');
+    await click('Back'); await screen('settings-return');
+    await click('Data Management',{prefix:true}); await expectText('Data Management'); await screen('data-management');
+    adb('shell','input','keyevent','4'); await delay(600);
+    await click('Export for Doctor',{prefix:true}); await screen('report-warning');
+    await click('Generate Private Report'); await expectText('Report Preview'); await screen('clinical-report');
+  }
 } catch(e) {
   results.push({id:'journey-setup',outcome:'failed',error:String(e)}); console.error(e);
 } finally {
