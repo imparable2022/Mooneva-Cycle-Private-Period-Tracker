@@ -235,7 +235,7 @@ async function activateNative(name,id,check,{selection=false,typeText,expectedFo
       // Require the exact accessible name, matching speech and a native interactive role.
       const namedExactly=native===wanted || description===wanted;
       const spokenExactly=spoken.some(s=>{
-        const nameAndRole=selection ? s.replace(/^(?:on|off|pressed|not pressed|checked|unchecked|selected|unselected),\s*/, '') : s;
+        const nameAndRole=selection ? s.replace(/^(?:on|off|pressed|not pressed|checked|unchecked|selected|unselected)(?: current date)?,\s*/, '') : s;
         return nameAndRole===wanted || nameAndRole.startsWith(wanted+',');
       });
       const className=String(node?.className??'');
