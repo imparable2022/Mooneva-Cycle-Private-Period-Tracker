@@ -222,6 +222,16 @@ function matchesSpokenWebEdit(node,spoken,label,placeholder) {
      normalizeNativeText(node.text) || normalizeNativeText(node.description) || !placeholder) return false;
   return spoken.includes(label+' '+placeholder+', edit box');
 }
+function isVerifiedNotesActivation(command,focused,target) {
+  const match=node=>node?.accessibilityFocused && node.enabled &&
+    node.packageName===target && node.viewId==='daily-log-notes-input' &&
+    node.className==='android.widget.EditText' && node.id===focused?.id &&
+    node.windowId===focused?.windowId;
+  return command?.action==='activate' && command.status==='window-changed' &&
+    command.actionDispatched===true && !!focused?.id && match(focused) &&
+    match(command.before) && match(command.after) &&
+    (command.speech??[]).some(s=>normalizeNativeText(s.text)==='browse mode off');
+}
 // Native focus and activation are the input path; CDP only observes public UI.
 // A failed native action is recorded before fixture recovery for later captures.
 async function activateNative(name,id,check,{selection=false,typeText,role,expectedFocusChange=false}={}) {
@@ -263,6 +273,7 @@ async function activateNative(name,id,check,{selection=false,typeText,role,expec
     }
     let action;
     let verifiedTransition=false;
+    let notesKeyboardTransition=false;
     try {
       action=await session.command('activate');
       assert.equal(action.status,'observed','Native activation not observed');
@@ -273,18 +284,27 @@ async function activateNative(name,id,check,{selection=false,typeText,role,expec
       // focused button received the action, and only after observing the
       // intended UI change. Never issue a second activation to "recover".
       const command=session.result.commands.at(-1);
-      if (!expectedFocusChange || selection || typeText!==undefined ||
-        error.message!=='interaction activate: activation-target-changed' ||
-        command?.action!=='activate' || command.status!=='activation-target-changed' ||
-        command.actionDispatched!==true || command.before?.id!==step.after?.id ||
-        !command.before?.accessibilityFocused || !command.after?.accessibilityFocused ||
-        command.after?.id===command.before?.id ||
-        command.after?.windowId!==command.before?.windowId ||
-        command.after?.packageName!==target) throw error;
-      await wait(check,'UI effect after TalkBack moved focus: '+id);
-      action=command;
-      verifiedTransition=true;
-      console.log('VERIFIED_TALKBACK_FOCUS_TRANSITION '+id);
+      if (typeText!==undefined && id==='daily-enter-note' &&
+          error.message==='interaction activate: window-changed' &&
+          isVerifiedNotesActivation(command,step.after,target)) {
+        // The IME opens on activation; TalkBack still reports the same app editor.
+        // Actual keyboard focus and the typed value are asserted below.
+        action=command;
+        notesKeyboardTransition=true;
+      } else {
+        if (!expectedFocusChange || selection || typeText!==undefined ||
+          error.message!=='interaction activate: activation-target-changed' ||
+          command?.action!=='activate' || command.status!=='activation-target-changed' ||
+          command.actionDispatched!==true || command.before?.id!==step.after?.id ||
+          !command.before?.accessibilityFocused || !command.after?.accessibilityFocused ||
+          command.after?.id===command.before?.id ||
+          command.after?.windowId!==command.before?.windowId ||
+          command.after?.packageName!==target) throw error;
+        await wait(check,'UI effect after TalkBack moved focus: '+id);
+        action=command;
+        verifiedTransition=true;
+        console.log('VERIFIED_TALKBACK_FOCUS_TRANSITION '+id);
+      }
     }
     if(selection) {
       const native=action.after;
@@ -298,6 +318,14 @@ async function activateNative(name,id,check,{selection=false,typeText,role,expec
       // Synthetic hardware keyboard input after TalkBack focused the editor.
       // This is not a gesture or a test of the soft keyboard.
       adb('shell','input','text',typeText.replace(/ /g,'%s'));
+      await wait(check,'typed text in the TalkBack-focused note');
+      if(notesKeyboardTransition) console.log('VERIFIED_TALKBACK_NOTES_KEYBOARD_TRANSITION '+id);
+      // Dismiss only a visible IME with the simulated hardware Back key.
+      // Never use Back when the IME is hidden, because it would navigate the app.
+      if (/\bmInputShown=true\b/.test(adb('shell','dumpsys','input_method'))) {
+        adb('shell','input','keyevent','KEYCODE_BACK');
+        await wait(()=>!/\bmInputShown=true\b/.test(adb('shell','dumpsys','input_method')),'keyboard dismissed');
+      }
     }
     if (!verifiedTransition) await wait(check,'UI effect of TalkBack action '+id);
     return {input:'talkback-native',keyboardInput:typeText!==undefined?'adb-hardware-text':undefined, verifiedTransition};
