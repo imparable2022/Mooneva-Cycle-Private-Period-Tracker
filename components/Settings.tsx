@@ -472,7 +472,7 @@ const Settings: React.FC<SettingsProps> = ({ settings, onUpdate, subView, onSubV
             />
           </div>
           <div className="space-y-0.5 relative z-10">
-            <h2 className="text-xs font-bold text-slate-400 tracking-[0.2em] uppercase opacity-80">
+            <h2 className="text-xs font-bold text-slate-400 tracking-[0.2em] uppercase">
               {t('branding.subtitle', 'Private Period Tracker')}
             </h2>
           </div>
@@ -488,7 +488,7 @@ const Settings: React.FC<SettingsProps> = ({ settings, onUpdate, subView, onSubV
               <div className="text-center space-y-1.5 pt-1">
                 <h3 className="text-base font-black tracking-tight">
                   <span style={{ color: '#005293' }}>{t('common.free', 'Free')}.</span>{' '}
-                  <span style={{ color: '#ddca00' }}>{t('common.private', 'Private')}.</span>{' '}
+                  <span style={{ color: '#756500' }}>{t('common.private', 'Private')}.</span>{' '}
                   <span style={{ color: '#005293' }}>{t('common.forever', 'Forever')}.</span>{' '}🇸🇪
                 </h3>
                 <p className="text-[11px] font-medium text-slate-500 leading-relaxed max-w-xs mx-auto">
@@ -533,7 +533,7 @@ const Settings: React.FC<SettingsProps> = ({ settings, onUpdate, subView, onSubV
                 </button>
               </div>
 
-              <div className="flex justify-center gap-6 pt-1 opacity-60 hover:opacity-100 transition-opacity">
+              <div className="flex justify-center gap-6 pt-1 transition-opacity">
                 <a href="https://mooneva.se" target="_blank" rel="noopener noreferrer" className="text-[9px] font-bold uppercase tracking-widest text-slate-400 hover:text-[#7598a0] transition-colors">
                   {t('common.website')}
                 </a>
@@ -607,7 +607,7 @@ const Settings: React.FC<SettingsProps> = ({ settings, onUpdate, subView, onSubV
                     i18n.changeLanguage(lang);
                     document.dir = i18n.dir(lang);
                   }}
-                  className="bg-slate-100 border-none text-text-secondary text-sm font-medium rounded-lg px-3 py-2 pr-8 focus:ring-2 focus:ring-accent/20 outline-none"
+                  className="bg-slate-100 border-none text-slate-600 text-sm font-medium rounded-lg px-3 py-2 pr-8 focus:ring-2 focus:ring-accent/20 outline-none"
                 >
                   {[
                     { code: 'en', label: 'English' },
@@ -643,7 +643,7 @@ const Settings: React.FC<SettingsProps> = ({ settings, onUpdate, subView, onSubV
                       ...settings,
                       firstDayOfWeek: e.target.value as FirstDayOfWeek
                     })}
-                    className="bg-slate-100 border-none text-text-secondary text-sm font-medium rounded-lg px-3 py-2 pr-8 focus:ring-2 focus:ring-accent/20 outline-none"
+                    className="bg-slate-100 border-none text-slate-600 text-sm font-medium rounded-lg px-3 py-2 pr-8 focus:ring-2 focus:ring-accent/20 outline-none"
                   >
                     {FIRST_DAY_OPTIONS.map(day => (
                       <option key={day} value={day}>{t(`settings.week_start_${day}`)}</option>

@@ -339,7 +339,8 @@ const Calendar: React.FC<CalendarProps> = ({
             type="button"
             onClick={() => setShowMonthPicker(open => !open)}
             aria-expanded={showMonthPicker}
-            aria-label={t('calendar.jump_to_month', 'Jump to month')}
+            aria-controls={showMonthPicker ? 'calendar-month-picker' : undefined}
+            aria-label={`${fmt.monthYear(year, month)}, ${t('calendar.jump_to_month', 'Jump to month')}`}
             data-testid="calendar-month-title"
             className="calendar-month-title text-xs font-black uppercase tracking-[0.18em] text-slate-800 text-center transition-opacity active:opacity-60"
           >
@@ -367,6 +368,7 @@ const Calendar: React.FC<CalendarProps> = ({
               className="absolute inset-0 z-30 cursor-default"
             />
             <div
+              id="calendar-month-picker"
               data-testid="calendar-month-picker"
               className="absolute inset-x-3 top-12 z-40 rounded-3xl bg-[#F0F2F5] p-3 animate-fade-in"
               style={{ boxShadow: '8px 8px 16px rgba(163, 177, 198, 0.45), -8px -8px 16px rgba(255, 255, 255, 0.9)' }}
@@ -380,11 +382,12 @@ const Calendar: React.FC<CalendarProps> = ({
                 {pickerYears.map(y => (
                   <button
                     key={y}
+                    aria-pressed={y === pickerYear}
                     type="button"
                     onClick={() => setPickerYear(y)}
                     className={`shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-bold tabular-nums transition-all ${
                       y === pickerYear
-                        ? 'bg-[#7598a0] text-white shadow-sm'
+                        ? 'bg-[#42636e] text-white shadow-sm'
                         : 'text-slate-500 hover:text-slate-700'
                     }`}
                   >
@@ -399,11 +402,12 @@ const Calendar: React.FC<CalendarProps> = ({
                   return (
                     <button
                       key={m}
+                      aria-pressed={isCurrent}
                       type="button"
                       onClick={() => jumpToMonth(m)}
                       className={`rounded-xl py-2 text-[10px] font-bold uppercase tracking-wide transition-all active:scale-95 ${
                         isCurrent
-                          ? 'bg-[#7598a0] text-white shadow-sm'
+                          ? 'bg-[#42636e] text-white shadow-sm'
                           : 'bg-[#F0F2F5] text-slate-600'
                       }`}
                       style={isCurrent ? undefined : { boxShadow: '2px 2px 4px rgba(163, 177, 198, 0.35), -2px -2px 4px rgba(255, 255, 255, 0.85)' }}
@@ -502,7 +506,7 @@ const Calendar: React.FC<CalendarProps> = ({
               </button>
               <button
                 onClick={handleDone}
-                className="px-5 py-1.5 rounded-full font-extrabold text-[10px] uppercase tracking-[0.12em] whitespace-nowrap transition-all duration-300 active:scale-[0.98] bg-[#8aacac] text-white shadow-[4px_4px_10px_rgba(138,172,172,0.4)]"
+                className="px-5 py-1.5 rounded-full font-extrabold text-[10px] uppercase tracking-[0.12em] whitespace-nowrap transition-all duration-300 active:scale-[0.98] bg-[#42636e] text-white shadow-[4px_4px_10px_rgba(138,172,172,0.4)]"
               >
                 {t('calendar.done', 'Done')}
               </button>
@@ -510,7 +514,7 @@ const Calendar: React.FC<CalendarProps> = ({
           ) : (
             <button
               onClick={() => setIsEditMode(true)}
-              className={`period-action-button min-w-[140px] max-w-full px-[15px] py-1.5 rounded-full font-extrabold text-[10px] uppercase tracking-[0.12em] max-[340px]:tracking-[0.04em] whitespace-nowrap active:scale-[0.98] justify-self-center flex items-center justify-center gap-2 animate-period-button text-[#5b7a82]`}
+              className={`period-action-button min-w-[140px] max-w-full px-[15px] py-1.5 rounded-full font-extrabold text-[10px] uppercase tracking-[0.12em] max-[340px]:tracking-[0.04em] whitespace-nowrap active:scale-[0.98] justify-self-center flex items-center justify-center gap-2 animate-period-button text-[#365e6b]`}
               style={{
                 backgroundColor: '#F0F2F5',
                 boxShadow: '6px 6px 12px rgba(163, 177, 198, 0.4), -6px -6px 12px rgba(255, 255, 255, 0.8)'
