@@ -208,16 +208,34 @@ async function activateNative(name,id,check,{selection=false,typeText}={}) {
       // Never activate a help paragraph merely because it mentions the button's name.
       // Require the exact accessible name, matching speech and a native interactive role.
       const namedExactly=native===wanted || description===wanted;
-      const spokenExactly=spoken.some(s=>s===wanted || s.startsWith(wanted+','));
+      // TalkBack prefixes toggle state (for example, "Off current date") before
+      // the exact accessible name. Match the complete spoken name, not a loose
+      // substring, so instructional text still cannot count as the control.
+      const spokenExactly=spoken.some(s=>s===wanted || s.startsWith(wanted+',') ||
+        s.includes(', '+wanted+',') || s.endsWith(', '+wanted));
       const className=String(node?.className??'');
+      const announcedAsTab=spoken.some(s=>/(?:^|, )tab(?:,|$)/.test(s));
       const actionable=typeText===undefined
-        ? Boolean(node?.enabled && node?.clickable && /(?:Button|CheckBox|Switch|RadioButton)$/.test(className))
+        ? Boolean(node?.enabled && node?.clickable &&
+            (/(?:Button|ToggleButton|CheckBox|Switch|RadioButton)$/.test(className) || announcedAsTab))
         : Boolean(node?.enabled && /EditText$/.test(className));
       if(namedExactly && spokenExactly && actionable)break;
       if(i===149)throw Error('TalkBack never announced '+name);
       step=await session.command('next');
     }
-    const action=await session.command('activate');
+    let action;
+    try {
+      action=await session.command('activate');
+    } catch(error) {
+      // Opening and closing the period editor replaces the focused node. Aloud
+      // reports that expected result as activation-target-changed even though
+      // TalkBack performed the activation. Accept it only for non-selection,
+      // non-text actions and only after the public UI state proves the effect.
+      const focusChanged=/activation-target-changed/.test(String(error));
+      if(!focusChanged || selection || typeText!==undefined)throw error;
+      await wait(check,'UI effect after TalkBack focus changed '+id);
+      return {input:'talkback-native',focusChangedAfterActivation:true};
+    }
     assert.equal(action.status,'observed','Native activation not observed');
     if(selection) {
       const native=action.after;
