@@ -214,7 +214,7 @@ function focusSearchGuard(id) {
 }
 // Native focus and activation are the input path; CDP only observes public UI.
 // A failed native action is recorded before fixture recovery for later captures.
-async function activateNative(name,id,check,{selection=false,typeText}={}) {
+async function activateNative(name,id,check,{selection=false,typeText,expectedFocusChange=false}={}) {
   const {createInteractionSession}=await import(pathToFileURL(join(home,'src/android/talkback-interaction.mjs')).href);
   tool(['talkback','enable'],60000);
   let session;
@@ -234,7 +234,10 @@ async function activateNative(name,id,check,{selection=false,typeText}={}) {
       // Never activate a help paragraph merely because it mentions the button's name.
       // Require the exact accessible name, matching speech and a native interactive role.
       const namedExactly=native===wanted || description===wanted;
-      const spokenExactly=spoken.some(s=>s===wanted || s.startsWith(wanted+','));
+      const spokenExactly=spoken.some(s=>{
+        const nameAndRole=selection ? s.replace(/^(?:on|off|pressed|not pressed|checked|unchecked|selected|unselected),\s*/, '') : s;
+        return nameAndRole===wanted || nameAndRole.startsWith(wanted+',');
+      });
       const className=String(node?.className??'');
       const actionable=typeText===undefined
         ? Boolean(node?.enabled && node?.clickable && /(?:Button|CheckBox|Switch|RadioButton)$/.test(className))
@@ -243,8 +246,31 @@ async function activateNative(name,id,check,{selection=false,typeText}={}) {
       if(i===97)throw Error('TalkBack target not found within session command budget: '+name);
       step=await session.command('next');
     }
-    const action=await session.command('activate');
-    assert.equal(action.status,'observed','Native activation not observed');
+    let action;
+    let verifiedTransition=false;
+    try {
+      action=await session.command('activate');
+      assert.equal(action.status,'observed','Native activation not observed');
+    } catch (error) {
+      // A button can disappear after a successful activation. Aloud records
+      // the command, then rejects it because the accessibility focus moved.
+      // Accept this only for explicit navigation actions, only if the same
+      // focused button received the action, and only after observing the
+      // intended UI change. Never issue a second activation to "recover".
+      const command=session.result.commands.at(-1);
+      if (!expectedFocusChange || selection || typeText!==undefined ||
+        error.message!=='interaction activate: activation-target-changed' ||
+        command?.action!=='activate' || command.status!=='activation-target-changed' ||
+        command.actionDispatched!==true || command.before?.id!==step.after?.id ||
+        !command.before?.accessibilityFocused || !command.after?.accessibilityFocused ||
+        command.after?.id===command.before?.id ||
+        command.after?.windowId!==command.before?.windowId ||
+        command.after?.packageName!==target) throw error;
+      await wait(check,'UI effect after TalkBack moved focus: '+id);
+      action=command;
+      verifiedTransition=true;
+      console.log('VERIFIED_TALKBACK_FOCUS_TRANSITION '+id);
+    }
     if(selection) {
       const native=action.after;
       const speech=action.speech.map(s=>s.text).join(' ').toLowerCase();
@@ -258,8 +284,8 @@ async function activateNative(name,id,check,{selection=false,typeText}={}) {
       // This is not a gesture or a test of the soft keyboard.
       adb('shell','input','text',typeText.replace(/ /g,'%s'));
     }
-    await wait(check,'UI effect of TalkBack action '+id);
-    return {input:'talkback-native',keyboardInput:typeText!==undefined?'adb-hardware-text':undefined};
+    if (!verifiedTransition) await wait(check,'UI effect of TalkBack action '+id);
+    return {input:'talkback-native',keyboardInput:typeText!==undefined?'adb-hardware-text':undefined, verifiedTransition};
   } finally {
     try {if(session)await session.finish();} finally {
       try {await guard.save();} finally {tool(['talkback','disable'],60000);}
@@ -284,15 +310,15 @@ async function periodSmokeJourney() {
   assert.ok(name, 'Today is missing an accessible name');
   const hasPeriod = async () => (await todayAttribute('aria-label'))?.split(',').some(part => part.trim() === 'Period');
   assert.equal(await hasPeriod(), false, 'Fixture must start without a period for today');
-  await stage('open',()=>activateNative('Period?','smoke-period-open',periodEditOpen));
+  await stage('open',()=>activateNative('Period?','smoke-period-open',periodEditOpen,{expectedFocusChange:true}));
   assert.equal(await todayAttribute('aria-pressed'),'false','Today must start unselected in the editor');
   await stage('choose',async()=>{
     const label = await todayAttribute('aria-label');
     assert.ok(label,'The date in the editor must have an accessible name');
     await activateNative(label,'smoke-period-choose',async()=>await todayAttribute('aria-pressed')==='true',{selection:true});
   });
-  await stage('save',()=>activateNative('Done','smoke-period-save',async()=>!await periodEditOpen() && await hasPeriod()));
-  await stage('reopen',()=>activateNative('Edit Period','smoke-period-reopen',periodEditOpen));
+  await stage('save',()=>activateNative('Done','smoke-period-save',async()=>!await periodEditOpen() && await hasPeriod(),{expectedFocusChange:true}));
+  await stage('reopen',()=>activateNative('Edit Period','smoke-period-reopen',periodEditOpen,{expectedFocusChange:true}));
   assert.equal(await todayAttribute('aria-pressed'),'true','The same day must still be selected after reopening');
   assert.equal(await hasPeriod(),true,'The reopened date must be marked as a period');
   return {input:'talkback-native',savedAfterReopen:true};
