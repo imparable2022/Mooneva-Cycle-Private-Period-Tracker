@@ -9,10 +9,12 @@ const home = join(process.env.RUNNER_TEMP, 'aloud');
 const cli = join(home, 'bin/aloud.mjs');
 const out = 'android-journey';
 const results = [];
-// The dedicated push branch runs the period smoke test; the PR keeps the
-// extended suite. The flag also lets a developer run the smoke test locally.
-const periodSmoke = process.argv.includes('--period-smoke') ||
-  (process.env.GITHUB_EVENT_NAME === 'push' && process.env.GITHUB_REF_NAME === 'fix/talkback-waits-20261128');
+// The test branch runs the daily smoke test. The PR keeps the extended suite.
+// Both smoke tests can also be selected explicitly when running locally.
+const periodSmoke = process.argv.includes('--period-smoke');
+const dailySmoke = !periodSmoke && (process.argv.includes('--daily-smoke') ||
+  (process.env.GITHUB_EVENT_NAME === 'push' && process.env.GITHUB_REF_NAME === 'fix/talkback-waits-20261128'));
+const smoke = periodSmoke || dailySmoke;
 const delay = ms => new Promise(r => setTimeout(r, ms));
 await mkdir(out, {recursive:true});
 const adb = (...args) => execFileSync('adb',args,{encoding:'utf8',timeout:20000}).trim();
@@ -214,7 +216,7 @@ function focusSearchGuard(id) {
 }
 // Native focus and activation are the input path; CDP only observes public UI.
 // A failed native action is recorded before fixture recovery for later captures.
-async function activateNative(name,id,check,{selection=false,typeText,expectedFocusChange=false}={}) {
+async function activateNative(name,id,check,{selection=false,typeText,role,expectedFocusChange=false}={}) {
   const {createInteractionSession}=await import(pathToFileURL(join(home,'src/android/talkback-interaction.mjs')).href);
   tool(['talkback','enable'],60000);
   let session;
@@ -235,13 +237,15 @@ async function activateNative(name,id,check,{selection=false,typeText,expectedFo
       // Require the exact accessible name, matching speech and a native interactive role.
       const namedExactly=native===wanted || description===wanted;
       const spokenExactly=spoken.some(s=>{
-        const nameAndRole=selection ? s.replace(/^(?:on|off|pressed|not pressed|checked|unchecked|selected|unselected)(?: current date)?,\s*/, '') : s;
+        const nameAndRole=(selection || role==='date' || role==='tab') ? s.replace(/^(?:on|off|pressed|not pressed|checked|unchecked|selected|unselected)(?: current date)?,\s*/, '') : s;
         return nameAndRole===wanted || nameAndRole.startsWith(wanted+',');
       });
       const className=String(node?.className??'');
-      const actionable=typeText===undefined
-        ? Boolean(node?.enabled && node?.clickable && /(?:Button|CheckBox|Switch|RadioButton)$/.test(className))
-        : Boolean(node?.enabled && /EditText$/.test(className));
+      const actionable=role==='tab'
+        ? Boolean(node?.enabled && node?.clickable && spoken.includes(wanted+', tab'))
+        : typeText===undefined
+          ? Boolean(node?.enabled && node?.clickable && (role==='date' ? /ToggleButton$/.test(className) : /(?:Button|CheckBox|Switch|RadioButton)$/.test(className)))
+          : Boolean(node?.enabled && /EditText$/.test(className));
       if(namedExactly && spokenExactly && actionable)break;
       if(i===97)throw Error('TalkBack target not found within session command budget: '+name);
       step=await session.command('next');
@@ -297,7 +301,7 @@ const todayAttribute=attr=>evaluate('document.querySelector('+JSON.stringify(tod
 const periodEditOpen=()=>evaluate("!![...document.querySelectorAll('button')].find(e=>e.textContent.trim()==='Done' && e.getClientRects().length)");
 const tabSelected=name=>evaluate("[...document.querySelectorAll('[role=tab]')].some(e=>e.textContent.trim()==="+JSON.stringify(name)+" && e.getAttribute('aria-selected')==='true')");
 async function nativeTab(name,id){
-  return activateNative(name,id,()=>tabSelected(name),{selection:true});
+  return activateNative(name,id,()=>tabSelected(name),{selection:true,role:'tab'});
 }
 
 async function periodSmokeJourney() {
@@ -324,22 +328,63 @@ async function periodSmokeJourney() {
   return {input:'talkback-native',savedAfterReopen:true};
 }
 
+async function dailySmokeJourney() {
+  const stage=async (id, fn)=>{
+    const details=await fn();
+    console.log('DAILY_SMOKE_OK '+id);
+    return details;
+  };
+  const editor=()=>evaluate("!!document.querySelector('.daily-log-panel [role=tablist]')");
+  const preview=()=>evaluate("!!document.querySelector('.day-preview-edit-button')");
+  const dateAction=async (id, check)=>{
+    const name=await todayAttribute('aria-label');
+    assert.ok(name,'Today is missing an accessible name');
+    return activateNative(name,id,check,{role:'date',expectedFocusChange:true});
+  };
+
+  // No synthetic clicks after onboarding. CDP only checks visible app state.
+  assert.ok(!await editor() && !await preview(),'Expected a fresh calendar');
+  await stage('open',()=>dateAction('daily-open',editor));
+  await stage('body',()=>nativeTab('Body','daily-body'));
+  const symptom=await evaluate("document.querySelector('#daily-log-panel-symptoms button[aria-pressed=false]')?.textContent.trim()");
+  assert.ok(symptom,'No unselected built-in symptom');
+  const selected=()=>evaluate("[...document.querySelectorAll('#daily-log-panel-symptoms button')].some(e=>e.textContent.trim()==="+JSON.stringify(symptom)+" && e.getAttribute('aria-pressed')==='true')");
+  await stage('symptom',()=>activateNative(symptom,'daily-symptom',selected,{selection:true}));
+  await stage('notes',()=>nativeTab('Notes','daily-notes'));
+  const note='Accessibility test note';
+  const saved=()=>evaluate("document.querySelector('#daily-log-notes-input')?.value==="+JSON.stringify(note));
+  await stage('enter-note',()=>activateNative('Notes','daily-enter-note',saved,{typeText:note}));
+  await delay(900); // allow the application's save debounce to finish
+  await stage('close',()=>activateNative('Close','daily-close',async()=>!await editor()&&!await preview(),{expectedFocusChange:true}));
+  await stage('reopen',()=>dateAction('daily-reopen-preview',preview));
+  assert.ok(await evaluate("document.querySelector('.day-preview-note-text')?.textContent.trim()==="+JSON.stringify(note)),'Saved note not shown on the reopened day');
+  await stage('edit',()=>activateNative('Tap to Edit','daily-reopen-editor',editor,{expectedFocusChange:true}));
+  await nativeTab('Body','daily-check-body');
+  assert.ok(await selected(),'Symptom not retained after reopening day');
+  await nativeTab('Notes','daily-check-notes');
+  assert.ok(await saved(),'Note not retained after reopening day');
+  console.log('DAILY_SMOKE_OK persisted');
+  return {input:'TalkBack navigation and activation; ADB hardware text after native Notes focus',savedAfterReopen:true};
+}
+
 try {
   await attach();
   await expectText('Choose your language');
-  if (!periodSmoke) await record('weekday-real-activation',()=>selectWithTalkBack('Sunday','weekday',()=>evaluate(
+  if (!smoke) await record('weekday-real-activation',()=>selectWithTalkBack('Sunday','weekday',()=>evaluate(
     "Array.from(document.querySelectorAll('button')).some(e=>e.textContent.trim()==='Sunday'&&e.getAttribute('aria-pressed')==='true')")));
   // Reset the fixture via the UI whether the interaction passed or failed.
   await click('Monday');
-  await click('Continue'); await expectText('Your Body. Your Data. Your Device.'); if (!periodSmoke) await screen('privacy');
-  await click('Start Tracking'); await expectText('calibrate your cycle'); if (!periodSmoke) await screen('calibration');
-  await click('Next'); await expectText('What is your focus?'); if (!periodSmoke) await screen('goal');
-  await click('Track Cycle',{prefix:true}); await click('Continue'); await expectText('Cycle Management'); if (!periodSmoke) await screen('cycle-setup');
-  await click('Continue'); await expectText('Camouflage Mode'); if (!periodSmoke) await screen('camouflage');
-  await click('Skip Tutorial'); await expectText("Here's how to get started"); if (!periodSmoke) await screen('get-started');
+  await click('Continue'); await expectText('Your Body. Your Data. Your Device.'); if (!smoke) await screen('privacy');
+  await click('Start Tracking'); await expectText('calibrate your cycle'); if (!smoke) await screen('calibration');
+  await click('Next'); await expectText('What is your focus?'); if (!smoke) await screen('goal');
+  await click('Track Cycle',{prefix:true}); await click('Continue'); await expectText('Cycle Management'); if (!smoke) await screen('cycle-setup');
+  await click('Continue'); await expectText('Camouflage Mode'); if (!smoke) await screen('camouflage');
+  await click('Skip Tutorial'); await expectText("Here's how to get started"); if (!smoke) await screen('get-started');
   await click("Let's Go"); await wait(()=>evaluate("!!document.querySelector('nav')"),'main navigation');
   await click('Close',{selector:'[role="dialog"] button',optional:true});
-  if (periodSmoke) {
+  if (dailySmoke) {
+    await record('daily-smoke-native',dailySmokeJourney);
+  } else if (periodSmoke) {
     // Only onboarding above can use CDP clicks. No recovery clicks can mask
     // a failed TalkBack action once the measured calendar journey starts.
     await record('period-smoke-native',periodSmokeJourney);
