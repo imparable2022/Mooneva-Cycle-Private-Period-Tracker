@@ -156,9 +156,23 @@ async function screen(id) {
           await delay(500);
         }
       }
-      await delay(1200);
-      await captureScreen(id,join(root,'default-retry'));
-      return {captureMode:'default-retry',attempts:2,firstFailure:String(first)};
+      // WebView can briefly expose only its root while TalkBack is restarted,
+      // and dynamic insight cards can reflow during the first traversal. Give
+      // the accessibility tree two bounded chances to settle, retaining every
+      // failed attempt as evidence.
+      for(let attempt=2;attempt<=3;attempt++){
+        await delay(attempt===2?1800:3500);
+        const retryRoot=join(root,attempt===2?'default-retry':'default-retry-'+attempt);
+        try {
+          await captureScreen(id,retryRoot);
+          return {captureMode:'default-retry',attempts:attempt,firstFailure:String(first)};
+        } catch(retry) {
+          const retryLog=retry.captureLog||'';
+          await writeFile(join(root,'retry-'+attempt+'-failure.txt'),String(retry)+'\n'+retryLog);
+          if(attempt===3 || !/no matching focus and speech evidence/i.test(retryLog))throw retry;
+          tool(['talkback','disable'],60000);
+        }
+      }
     }
   });
 }
@@ -205,13 +219,19 @@ async function activateNative(name,id,check,{selection=false,typeText}={}) {
       const native=normalize(node?.text);
       const description=normalize(node?.description);
       const spoken=(step.speech??[]).map(s=>normalize(s.text));
+      // Android WebView exposes the Notes textarea with an empty native text
+      // and description, while TalkBack correctly speaks its label followed by
+      // the placeholder and "Edit box". Treat that bounded announcement as
+      // the field's accessible name; do not accept arbitrary partial speech.
+      const announcedTextField=typeText!==undefined && spoken.some(s=>
+        s.startsWith(wanted+' ') && /, edit box(?:,|$)/.test(s));
       // Never activate a help paragraph merely because it mentions the button's name.
       // Require the exact accessible name, matching speech and a native interactive role.
-      const namedExactly=native===wanted || description===wanted;
+      const namedExactly=native===wanted || description===wanted || announcedTextField;
       // TalkBack prefixes toggle state (for example, "Off current date") before
       // the exact accessible name. Match the complete spoken name, not a loose
       // substring, so instructional text still cannot count as the control.
-      const spokenExactly=spoken.some(s=>s===wanted || s.startsWith(wanted+',') ||
+      const spokenExactly=announcedTextField || spoken.some(s=>s===wanted || s.startsWith(wanted+',') ||
         s.includes(', '+wanted+',') || s.endsWith(', '+wanted));
       const className=String(node?.className??'');
       const announcedAsTab=spoken.some(s=>/(?:^|, )tab(?:,|$)/.test(s));
