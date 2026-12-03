@@ -214,6 +214,14 @@ function focusSearchGuard(id) {
     }
   };
 }
+const normalizeNativeText=s=>String(s??'').trim().toLowerCase().replace(/\s+/g,' ');
+function matchesSpokenWebEdit(node,spoken,label,placeholder) {
+  // WebView can expose empty native text and description, while TalkBack
+  // announces the accessible label and placeholder in the same utterance.
+  if(!node?.enabled || !node.accessibilityFocused || !/EditText$/.test(node.className??'') ||
+     normalizeNativeText(node.text) || normalizeNativeText(node.description) || !placeholder) return false;
+  return spoken.includes(label+' '+placeholder+', edit box');
+}
 // Native focus and activation are the input path; CDP only observes public UI.
 // A failed native action is recorded before fixture recovery for later captures.
 async function activateNative(name,id,check,{selection=false,typeText,role,expectedFocusChange=false}={}) {
@@ -225,7 +233,9 @@ async function activateNative(name,id,check,{selection=false,typeText,role,expec
     session=createInteractionSession({out:join(out,'interactions'),target,screen:id});
     await session.start();
     const wanted=name.trim().toLowerCase().replace(/\s+/g,' ');
-    const normalize=s=>String(s??'').trim().toLowerCase().replace(/\s+/g,' ');
+    const normalize=normalizeNativeText;
+    const editPlaceholder=typeText===undefined?'':normalize(await evaluate(
+      "document.querySelector('#daily-log-notes-input')?.getAttribute('placeholder')"));
     let step=await session.command('first');
     for(let i=0;i<98;i++){
       guard.observe(step);
@@ -246,7 +256,8 @@ async function activateNative(name,id,check,{selection=false,typeText,role,expec
         : typeText===undefined
           ? Boolean(node?.enabled && node?.clickable && (role==='date' ? /ToggleButton$/.test(className) : /(?:Button|CheckBox|Switch|RadioButton)$/.test(className)))
           : Boolean(node?.enabled && /EditText$/.test(className));
-      if(namedExactly && spokenExactly && actionable)break;
+      if(actionable && ((namedExactly && spokenExactly) ||
+        (typeText!==undefined && matchesSpokenWebEdit(node,spoken,wanted,editPlaceholder))))break;
       if(i===97)throw Error('TalkBack target not found within session command budget: '+name);
       step=await session.command('next');
     }
@@ -283,7 +294,7 @@ async function activateNative(name,id,check,{selection=false,typeText,role,expec
         'Selected state not verified in native evidence and speech: '+speech);
     }
     if(typeText!==undefined){
-      await wait(()=>evaluate("document.activeElement?.matches('textarea[aria-label=\"Notes\"]')"),'native Notes edit focus');
+      await wait(()=>evaluate("document.activeElement?.matches('textarea#daily-log-notes-input')"),'native Notes edit focus');
       // Synthetic hardware keyboard input after TalkBack focused the editor.
       // This is not a gesture or a test of the soft keyboard.
       adb('shell','input','text',typeText.replace(/ /g,'%s'));
