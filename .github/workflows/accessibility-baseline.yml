@@ -3,7 +3,9 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [fix/talkback-waits-20261128]
+    branches: [accessibility/talkback]
+    paths-ignore:
+      - '.github/workflows/accessibility-baseline.yml'
   workflow_dispatch:
 permissions:
   contents: read
