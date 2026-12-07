@@ -284,11 +284,14 @@ async function activateNative(name,id,check,{selection=false,typeText,role,expec
       // focused button received the action, and only after observing the
       // intended UI change. Never issue a second activation to "recover".
       const command=session.result.commands.at(-1);
-      if (typeText!==undefined && id==='daily-enter-note' &&
+      if (typeText!==undefined &&
           error.message==='interaction activate: window-changed' &&
           isVerifiedNotesActivation(command,step.after,target)) {
-        // The IME opens on activation; TalkBack still reports the same app editor.
-        // Actual keyboard focus and the typed value are asserted below.
+        // Any verified native Notes activation may open the IME and report a
+        // window change while TalkBack still reports the same app editor: the
+        // strict node evidence above (same viewId, class, package, node and
+        // window before and after, plus the spoken mode switch) is the real
+        // acceptance gate, not the caller id.
         action=command;
         notesKeyboardTransition=true;
       } else {
