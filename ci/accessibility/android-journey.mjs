@@ -432,7 +432,7 @@ try {
     await record('period-smoke-native',periodSmokeJourney);
   } else {
     await screen('calendar');
-    await record('period-open-native',()=>activateNative('Period?','period-open-native',periodEditOpen));
+    await record('period-open-native',()=>activateNative('Period?','period-open-native',periodEditOpen,{expectedFocusChange:true}));
     if(!await periodEditOpen()){console.warn('Fixture recovery: open period editor via CDP');await click('Period?');}
     await screen('period-edit');
     await record('period-day-native',async()=>{
@@ -440,7 +440,7 @@ try {
       return activateNative(await todayAttribute('aria-label'),'period-day-native',async()=>await todayAttribute('aria-pressed')==='true',{selection:true});
     });
     if(await todayAttribute('aria-pressed')!=='true'){console.warn('Fixture recovery: select period day via CDP');await clickSelector(todaySelector);}
-    await record('period-save-native',()=>activateNative('Done','period-save-native',async()=>!await periodEditOpen() && (await todayAttribute('aria-label'))?.includes('Period')));
+    await record('period-save-native',()=>activateNative('Done','period-save-native',async()=>!await periodEditOpen() && (await todayAttribute('aria-label'))?.includes('Period'),{expectedFocusChange:true}));
     if(await periodEditOpen()){console.warn('Fixture recovery: save period via CDP');await click('Done');}
     await screen('calendar-period');
     await clickSelector('button[aria-current="date"]:not([aria-hidden="true"])');
@@ -468,11 +468,13 @@ try {
       // already tolerate via expectedFocusChange, verified by the harness against
       // public UI state before acceptance.
       await activateNative('Close','native-close-log',()=>evaluate("!document.querySelector('[role=tablist]')"),{expectedFocusChange:true});
-      // Existing data opens a day preview first; a second native activation edits it.
-      await activateNative(await todayAttribute('aria-label'),'native-reopen-day',async()=>await todayAttribute('aria-pressed')==='true',{role:'date',expectedFocusChange:true});
-      if(!await evaluate("!!document.querySelector('[role=tablist]')")){
-        await activateNative(await todayAttribute('aria-label'),'native-reopen-editor',()=>evaluate("!!document.querySelector('[role=tablist]')"),{expectedFocusChange:true});
-      }
+      // Existing data opens the day preview first. Editing then happens through
+      // the preview's own "Tap to Edit" control, never by reactivating the date
+      // cell: once the preview takes over, the cell is gone from TalkBack's
+      // focus order and a second swipe search ends at the focus edge.
+      const dayPreview=()=>evaluate("!!document.querySelector('.day-preview-edit-button')");
+      await activateNative(await todayAttribute('aria-label'),'native-reopen-day',dayPreview,{role:'date',expectedFocusChange:true});
+      await activateNative('Tap to Edit','native-reopen-editor',()=>evaluate("!!document.querySelector('[role=tablist]')"),{expectedFocusChange:true});
       await nativeTab('Body','native-check-symptom-tab');
       assert.ok(await symptomSelected(),'Symptom not retained after reopening day');
       await nativeTab('Notes','native-check-note-tab');
@@ -480,6 +482,26 @@ try {
       return {input:'talkback-native and synthetic keyboard',savedAfterReopen:true};
     });
     await click('Insights',{selector:'nav button'}); await screen('insights');
+    // Insights must read as text, not as pictures: every aggregate graphic
+    // exposes a computed summary to assistive technology, and the range pills
+    // announce their pressed state, so TalkBack proves one natively and then
+    // restores the default range before the settings journey continues.
+    const chartSummaries=await evaluate("[...document.querySelectorAll(\"[role=img]\")]"
+      +".map(e=>e.getAttribute(\"aria-label\")).filter(Boolean)");
+    assert.ok(chartSummaries.length>=2,'Insights charts lack accessible text summaries');
+    assert.ok(chartSummaries.some(s=>/\d/.test(s)),'Insights chart summaries carry no computed numbers');
+    await record('insights-range-native',async()=>{
+      // Pill labels are rendered from trends.90d/trends.30d, which read
+      // "3 Months" and "30 Days"; the target name must match the rendered
+      // label exactly or the TalkBack sweep never finds the control.
+      await activateNative('3 Months','insights-range-90d',
+        ()=>evaluate("document.querySelector(\'button[aria-pressed=\"true\"]\')?.textContent.trim()===\'3 Months\'"),
+        {selection:true});
+      await activateNative('30 Days','insights-range-30d-back',
+        ()=>evaluate("document.querySelector(\'button[aria-pressed=\"true\"]\')?.textContent.trim()===\'30 Days\'"),
+        {selection:true});
+      return {input:'talkback-native',rangeRestored:true};
+    });
     await click('Settings',{selector:'nav button'}); await screen('settings');
     await click('Reminders',{prefix:true}); await expectText('Notification Manager'); await screen('reminders');
     await click('Back'); await screen('settings-return');

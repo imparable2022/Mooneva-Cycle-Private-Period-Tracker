@@ -502,6 +502,7 @@ const TrendsView: React.FC<TrendsViewProps> = ({ logs, cycles, periods, settings
               <button
                 key={days}
                 onClick={() => setRange(days as 30 | 90 | 180 | 365)}
+                aria-pressed={range === days}
                 className={`flex-1 py-2.5 rounded-[1.5rem] text-[10px] font-extrabold uppercase tracking-[0.15em] transition-all duration-300 ${range === days
                   ? 'text-white'
                   : 'text-slate-500 hover:text-slate-700'
