@@ -462,11 +462,16 @@ try {
       const noteSaved=()=>evaluate("document.querySelector('textarea[aria-label=\"Notes\"]')?.value==="+JSON.stringify(note));
       await activateNative('Notes','native-note-entry',noteSaved,{typeText:note});
       await delay(900); // app debounces saves by 600 ms
-      await activateNative('Close','native-close-log',()=>evaluate("!document.querySelector('[role=tablist]')"));
+      // Close replaces the focused button with the resumed WebView root, and
+      // reopening the day or editor moves accessibility focus day-to-preview;
+      // both are the same expectable TalkBack transitions the other journeys
+      // already tolerate via expectedFocusChange, verified by the harness against
+      // public UI state before acceptance.
+      await activateNative('Close','native-close-log',()=>evaluate("!document.querySelector('[role=tablist]')"),{expectedFocusChange:true});
       // Existing data opens a day preview first; a second native activation edits it.
-      await activateNative(await todayAttribute('aria-label'),'native-reopen-day',async()=>await todayAttribute('aria-pressed')==='true');
+      await activateNative(await todayAttribute('aria-label'),'native-reopen-day',async()=>await todayAttribute('aria-pressed')==='true',{role:'date',expectedFocusChange:true});
       if(!await evaluate("!!document.querySelector('[role=tablist]')")){
-        await activateNative(await todayAttribute('aria-label'),'native-reopen-editor',()=>evaluate("!!document.querySelector('[role=tablist]')"));
+        await activateNative(await todayAttribute('aria-label'),'native-reopen-editor',()=>evaluate("!!document.querySelector('[role=tablist]')"),{expectedFocusChange:true});
       }
       await nativeTab('Body','native-check-symptom-tab');
       assert.ok(await symptomSelected(),'Symptom not retained after reopening day');
