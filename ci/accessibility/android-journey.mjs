@@ -55,9 +55,10 @@ async function attach() {
   socket.addEventListener('message',e=>{
     const m=JSON.parse(e.data);
     if(m.method==='Page.javascriptDialogOpening'){
-      // Android WebView hands page dialogs to a native dialog, so this event is
-      // only a diagnostic: the journey confirms such a dialog with TalkBack.
-      console.warn('JavaScript dialog opened; not accepted through CDP');
+      // Android WebView reports the page dialog over CDP and also renders it as a
+      // native window. Accepting here is what unblocks the page; that native
+      // window can outlive the acceptance, so the journey closes it separately.
+      socket.send(JSON.stringify({id:++seq,method:'Page.handleJavaScriptDialog',params:{accept:true}}));
       return;
     }
     const p=pending.get(m.id);
@@ -460,19 +461,23 @@ async function clinicalSeedJourney() {
     return 'dispatched';
   })()`);
   assert.equal(injected,'dispatched','Import file input unavailable');
-  // The importer asks for confirmation through a native Android dialog, which
-  // CDP never sees and cannot accept. Confirm it the way a person does, with
-  // TalkBack, and only when it is actually on screen.
-  await delay(1500);
-  const importStillPending=await evaluate("!!document.querySelector('[data-testid=\"import-from-app\"]')");
-  if(importStillPending){
-    await record('import-confirm-native',()=>activateNative('OK','seed-import-confirm',
-      // Either the import screen is gone, or the app reloaded and destroyed the
-      // page context: both mean the import committed.
-      async()=>{try{return !await evaluate("!!document.querySelector('[data-testid=\"import-from-app\"]')");}catch{return true;}}));
+  // The page dialog is accepted over CDP by the socket handler, which unblocks
+  // the importer. Its native window can survive that acceptance and would cover
+  // the next screens and swallow TalkBack focus, so close it the way a person
+  // would whenever Android still reports it.
+  await delay(1800);
+  let dialogDump='';
+  try {
+    adb('shell','uiautomator','dump','/sdcard/seed-dialog.xml');
+    dialogDump=adb('shell','cat','/sdcard/seed-dialog.xml');
+  } catch { /* no dump available: nothing to dismiss */ }
+  if(/text="OK"/.test(dialogDump)&&/text="CANCEL"/.test(dialogDump)){
+    adb('shell','input','keyevent','KEYCODE_BACK');
+    await delay(800);
+    console.log('Dismissed the lingering native import dialog');
   }
   // The importer reloads the app once it commits the merge.
-  await delay(2000);
+  await delay(1500);
   await wait(async()=>{try{return await evaluate("!!document.querySelector('nav')");}catch{return false;}},'app after import');
 
   await click('Insights',{selector:'nav button'});
