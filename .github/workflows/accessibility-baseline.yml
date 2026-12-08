@@ -7,6 +7,14 @@ on:
     paths-ignore:
       - '.github/workflows/accessibility-baseline.yml'
   workflow_dispatch:
+    inputs:
+      journey:
+        description: 'Which journey to run'
+        type: choice
+        default: full
+        options:
+          - full
+          - seed-smoke
 permissions:
   contents: read
 concurrency:
@@ -277,7 +285,7 @@ jobs:
           bash -n ci/accessibility/initial-capture.sh
           bash ci/accessibility/initial-capture.sh
       - name: Extended Android screen and interaction journeys
-        run: node ci/accessibility/android-journey.mjs
+        run: "node ci/accessibility/android-journey.mjs ${{ inputs.journey == 'seed-smoke' && '--seed-smoke' || '' }}"
       - name: Collect diagnostics
         if: always()
         run: |

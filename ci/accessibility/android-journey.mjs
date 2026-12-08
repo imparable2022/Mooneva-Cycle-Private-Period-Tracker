@@ -14,7 +14,11 @@ const results = [];
 const periodSmoke = process.argv.includes('--period-smoke');
 const dailySmoke = !periodSmoke && (process.argv.includes('--daily-smoke') ||
   (process.env.GITHUB_EVENT_NAME === 'push' && process.env.GITHUB_REF_NAME === 'fix/talkback-waits-20261128'));
-const smoke = periodSmoke || dailySmoke;
+// The clinical seed mode answers one question in minutes instead of hours: does
+// the record the app can hold render as text on Insights? It seeds every field
+// the app's own import path supports, then skips every screen capture.
+const seedSmoke = process.argv.includes('--seed-smoke');
+const smoke = periodSmoke || dailySmoke || seedSmoke;
 const delay = ms => new Promise(r => setTimeout(r, ms));
 await mkdir(out, {recursive:true});
 const adb = (...args) => execFileSync('adb',args,{encoding:'utf8',timeout:20000}).trim();
@@ -28,6 +32,10 @@ async function record(id, fn) {
   finally { await writeFile(join(out,'summary.json'),JSON.stringify(results,null,2)); }
 }
 let port, socket, seq=0;
+// The app's own import path asks for confirmation with a blocking confirm().
+// Accept it only while the seed fixture is being imported, so no other journey
+// step can ever dismiss a dialog it was supposed to observe.
+let autoAcceptDialogs=false;
 const pending=new Map();
 async function attach() {
   const pid=adb('shell','pidof',target);
@@ -50,6 +58,11 @@ async function attach() {
   });
   socket.addEventListener('message',e=>{
     const m=JSON.parse(e.data);
+    if(m.method==='Page.javascriptDialogOpening'){
+      if(autoAcceptDialogs)socket.send(JSON.stringify({id:++seq,method:'Page.handleJavaScriptDialog',params:{accept:true}}));
+      else console.warn('JavaScript dialog opened outside the import fixture and was left for the page');
+      return;
+    }
     const p=pending.get(m.id);
     if(!p)return;
     pending.delete(m.id);clearTimeout(p.timer);
@@ -409,6 +422,77 @@ async function dailySmokeJourney() {
   return {input:'TalkBack navigation and activation; ADB hardware text after native Notes focus',savedAfterReopen:true};
 }
 
+// The record cannot be written by hand: every store sits in localStorage sealed
+// with a key derived from a device secret. It is imported through the app's own
+// file importer instead, the same path a person migrating from another tracker
+// uses, so the app validates the fixture rather than being written around.
+async function clinicalSeedJourney() {
+  const pad=n=>String(n).padStart(2,'0');
+  const iso=offset=>{const d=new Date();d.setDate(d.getDate()+offset);
+    return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;};
+  // Three period starts inside the default 90-day window: two closed 28-day
+  // cycles, which is what the cycle history chart needs, plus the open cycle the
+  // newest start begins. Bleeding runs run heaviest first over 5 days because the
+  // importer derives periods from runs and starts one on a non-spotting day.
+  const rows=[];
+  for(const start of [-64,-36,-8]) [3,2,1,1,0].forEach((flow,day)=>
+    rows.push({date:iso(start+day),'bleeding.value':String(flow)}));
+  // Every other field the importer maps, on days that carry no bleeding so no
+  // extra period appears: symptoms, mood, discharge, desire, sex and notes.
+  rows.push({date:iso(-20),'pain.cramps':'true','pain.headache':'true',
+    'mood.happy':'true','mood.anxious':'true','mucus.texture':'1',
+    'note.value':'Imported note for the accessibility fixture'});
+  rows.push({date:iso(-21),'desire.value':'2','sex.condom':'true'});
+  rows.push({date:iso(-22),'sex.none':'true','sex.partner':'true','mucus.texture':'2'});
+  rows.push({date:iso(-23),'temperature.value':'36.6','temperature.time':'07:30'});
+  rows.push({date:iso(-45),'mucus.feeling':'0','note.value':'Second imported note'});
+  const columns=['date',...new Set(rows.flatMap(r=>Object.keys(r)).filter(k=>k!=='date'))];
+  const csv=[columns.join(','),...rows.map(r=>columns.map(c=>r[c]??'').join(','))].join('\n');
+
+  await click('Settings',{selector:'nav button'});
+  await click('Data Management',{prefix:true}); await expectText('Data Management');
+  await cdp('Page.enable',{});
+  // The importer reads the picked file asynchronously and only then asks for
+  // confirmation, so the flag has to stay on until the import has committed and
+  // the app has reloaded. Releasing it after the change event would leave the
+  // dialog blocking the page and the reload wait would just time out.
+  autoAcceptDialogs=true;
+  try {
+    const injected=await evaluate(`(() => {
+      const input=document.querySelector('[data-testid="import-from-app"] input[type=file]');
+      if(!input)return 'no-input';
+      const file=new File([${JSON.stringify(csv)}],'drip-export.csv',{type:'text/csv'});
+      const data=new DataTransfer();
+      data.items.add(file);
+      input.files=data.files;
+      input.dispatchEvent(new Event('change',{bubbles:true}));
+      return 'dispatched';
+    })()`);
+    assert.equal(injected,'dispatched','Import file input unavailable');
+    // The importer reloads the app once it commits the merge.
+    await delay(2000);
+    await wait(async()=>{try{return await evaluate("!!document.querySelector('nav')");}catch{return false;}},'app after import');
+  } finally { autoAcceptDialogs=false; }
+
+  await click('Insights',{selector:'nav button'});
+  const summaries=await evaluate("[...document.querySelectorAll('[role=img]')].map(e=>e.getAttribute('aria-label'))");
+  // A vacuous pass would be a lie: the seeded record is exactly what makes both
+  // charts render, so both must be present and both must speak.
+  assert.ok(summaries.length>=2,'Seeded record did not render both aggregate charts');
+  assert.ok(summaries.every(label=>String(label).trim().length>0),'A chart renders with no accessible text summary');
+  assert.ok(summaries.some(label=>/\d/.test(String(label))),'Chart summaries carry no computed numbers');
+  await record('insights-range-native',async()=>{
+    // Insights opens on 3 Months (90 days), so prove a change natively and put
+    // the default back instead of leaving the shorter range pressed.
+    await activateNative('30 Days','seed-range-30d',
+      ()=>evaluate("document.querySelector('button[aria-pressed=\"true\"]')?.textContent.trim()==='30 Days'"),{selection:true});
+    await activateNative('3 Months','seed-range-default',
+      ()=>evaluate("document.querySelector('button[aria-pressed=\"true\"]')?.textContent.trim()==='3 Months'"),{selection:true});
+    return {input:'talkback-native',rangeRestored:true};
+  });
+  return {input:'talkback-native and app import',seededDays:rows.length,charts:summaries.length};
+}
+
 try {
   await attach();
   await expectText('Choose your language');
@@ -424,7 +508,11 @@ try {
   await click('Skip Tutorial'); await expectText("Here's how to get started"); if (!smoke) await screen('get-started');
   await click("Let's Go"); await wait(()=>evaluate("!!document.querySelector('nav')"),'main navigation');
   await click('Close',{selector:'[role="dialog"] button',optional:true});
-  if (dailySmoke) {
+  if (seedSmoke) {
+    // Onboarding above ran through CDP clicks only. Nothing measured here depends
+    // on how the record was created, only that the app renders it as text.
+    await record('clinical-seed-fixture',clinicalSeedJourney);
+  } else if (dailySmoke) {
     await record('daily-smoke-native',dailySmokeJourney);
   } else if (periodSmoke) {
     // Only onboarding above can use CDP clicks. No recovery clicks can mask
@@ -497,14 +585,13 @@ try {
     assert.ok(chartSummaries.length===0||chartSummaries.some(label=>/\d/.test(String(label))),
       'Insights chart summaries carry no computed numbers');
     await record('insights-range-native',async()=>{
-      // Pill labels are rendered from trends.90d/trends.30d, which read
-      // "3 Months" and "30 Days"; the target name must match the rendered
-      // label exactly or the TalkBack sweep never finds the control.
-      await activateNative('3 Months','insights-range-90d',
-        ()=>evaluate("document.querySelector(\'button[aria-pressed=\"true\"]\')?.textContent.trim()===\'3 Months\'"),
-        {selection:true});
-      await activateNative('30 Days','insights-range-30d-back',
+      // Insights opens on 3 Months, which is the persisted default, so prove a
+      // change natively and put that default back afterwards.
+      await activateNative('30 Days','insights-range-30d',
         ()=>evaluate("document.querySelector(\'button[aria-pressed=\"true\"]\')?.textContent.trim()===\'30 Days\'"),
+        {selection:true});
+      await activateNative('3 Months','insights-range-90d-back',
+        ()=>evaluate("document.querySelector(\'button[aria-pressed=\"true\"]\')?.textContent.trim()===\'3 Months\'"),
         {selection:true});
       return {input:'talkback-native',rangeRestored:true};
     });
