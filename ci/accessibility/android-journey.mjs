@@ -32,10 +32,6 @@ async function record(id, fn) {
   finally { await writeFile(join(out,'summary.json'),JSON.stringify(results,null,2)); }
 }
 let port, socket, seq=0;
-// The app's own import path asks for confirmation with a blocking confirm().
-// Accept it only while the seed fixture is being imported, so no other journey
-// step can ever dismiss a dialog it was supposed to observe.
-let autoAcceptDialogs=false;
 const pending=new Map();
 async function attach() {
   const pid=adb('shell','pidof',target);
@@ -59,8 +55,9 @@ async function attach() {
   socket.addEventListener('message',e=>{
     const m=JSON.parse(e.data);
     if(m.method==='Page.javascriptDialogOpening'){
-      if(autoAcceptDialogs)socket.send(JSON.stringify({id:++seq,method:'Page.handleJavaScriptDialog',params:{accept:true}}));
-      else console.warn('JavaScript dialog opened outside the import fixture and was left for the page');
+      // Android WebView hands page dialogs to a native dialog, so this event is
+      // only a diagnostic: the journey confirms such a dialog with TalkBack.
+      console.warn('JavaScript dialog opened; not accepted through CDP');
       return;
     }
     const p=pending.get(m.id);
@@ -452,27 +449,31 @@ async function clinicalSeedJourney() {
   await click('Settings',{selector:'nav button'});
   await click('Data Management',{prefix:true}); await expectText('Data Management');
   await cdp('Page.enable',{});
-  // The importer reads the picked file asynchronously and only then asks for
-  // confirmation, so the flag has to stay on until the import has committed and
-  // the app has reloaded. Releasing it after the change event would leave the
-  // dialog blocking the page and the reload wait would just time out.
-  autoAcceptDialogs=true;
-  try {
-    const injected=await evaluate(`(() => {
-      const input=document.querySelector('[data-testid="import-from-app"] input[type=file]');
-      if(!input)return 'no-input';
-      const file=new File([${JSON.stringify(csv)}],'drip-export.csv',{type:'text/csv'});
-      const data=new DataTransfer();
-      data.items.add(file);
-      input.files=data.files;
-      input.dispatchEvent(new Event('change',{bubbles:true}));
-      return 'dispatched';
-    })()`);
-    assert.equal(injected,'dispatched','Import file input unavailable');
-    // The importer reloads the app once it commits the merge.
-    await delay(2000);
-    await wait(async()=>{try{return await evaluate("!!document.querySelector('nav')");}catch{return false;}},'app after import');
-  } finally { autoAcceptDialogs=false; }
+  const injected=await evaluate(`(() => {
+    const input=document.querySelector('[data-testid="import-from-app"] input[type=file]');
+    if(!input)return 'no-input';
+    const file=new File([${JSON.stringify(csv)}],'drip-export.csv',{type:'text/csv'});
+    const data=new DataTransfer();
+    data.items.add(file);
+    input.files=data.files;
+    input.dispatchEvent(new Event('change',{bubbles:true}));
+    return 'dispatched';
+  })()`);
+  assert.equal(injected,'dispatched','Import file input unavailable');
+  // The importer asks for confirmation through a native Android dialog, which
+  // CDP never sees and cannot accept. Confirm it the way a person does, with
+  // TalkBack, and only when it is actually on screen.
+  await delay(1500);
+  const importStillPending=await evaluate("!!document.querySelector('[data-testid=\"import-from-app\"]')");
+  if(importStillPending){
+    await record('import-confirm-native',()=>activateNative('OK','seed-import-confirm',
+      // Either the import screen is gone, or the app reloaded and destroyed the
+      // page context: both mean the import committed.
+      async()=>{try{return !await evaluate("!!document.querySelector('[data-testid=\"import-from-app\"]')");}catch{return true;}}));
+  }
+  // The importer reloads the app once it commits the merge.
+  await delay(2000);
+  await wait(async()=>{try{return await evaluate("!!document.querySelector('nav')");}catch{return false;}},'app after import');
 
   await click('Insights',{selector:'nav button'});
   const summaries=await evaluate("[...document.querySelectorAll('[role=img]')].map(e=>e.getAttribute('aria-label'))");
